@@ -495,8 +495,7 @@
             if (data.semesters) return data;
             localStorage.setItem('attendanceTrackerBackup_v1', JSON.stringify(data));
 
-            const typed = parseInt(String(data.studentSemester || "").replace(/\D/g, ''), 10);
-            const number = (typed >= 1 && typed <= TOTAL_SEMESTERS) ? typed : LEGACY_SEMESTER;
+            const number = LEGACY_SEMESTER;
             const old = defaultLegacySemester();
             const records = data.records || {};
             const earliest = Object.keys(records).sort()[0];
@@ -519,6 +518,38 @@
                     }
                 }
             };
+        }
+
+        // One-time repair: moves 3rd sem data out of any other semester it was saved under
+        function fixMisplacedSem3(data) {
+            if (data.sem3Fixed) return false;
+            data.sem3Fixed = true;
+
+            const template = defaultLegacySemester();
+            syncSubjects(template);
+            const sem3Names = new Set(template.subjects);
+            const scheduled = s => ORDERED_DAYS.flatMap(d => s.schedule[d].slots).filter(x => x.trim() !== "");
+            const isEmpty = s => !s || (Object.keys(s.records).length === 0 && scheduled(s).length === 0 && !(s.subjects || []).length);
+
+            Object.keys(data.semesters).map(Number).filter(n => n !== LEGACY_SEMESTER).forEach(n => {
+                const other = data.semesters[n];
+                const names = [...(other.subjects || []), ...scheduled(other)];
+                if (!names.some(x => sem3Names.has(x))) return;
+
+                if (isEmpty(data.semesters[LEGACY_SEMESTER])) {
+                    // The whole semester (timetable, attendance, dates) is really Sem 3
+                    data.semesters[LEGACY_SEMESTER] = other;
+                    data.semesters[n] = blankSemester();
+                    data.semesters[n].slotTimings = Array(SLOTS).fill("");
+                } else if (Object.keys(other.records).length === 0) {
+                    // Sem 3 already has its own data: just clear the copied subjects
+                    other.subjects = (other.subjects || []).filter(x => !sem3Names.has(x));
+                    ORDERED_DAYS.forEach(d => {
+                        other.schedule[d].slots = other.schedule[d].slots.map(x => sem3Names.has(x) ? "" : x);
+                    });
+                }
+            });
+            return true;
         }
 
         // Data of the semester currently selected in the dropdown
@@ -745,7 +776,9 @@
             appData = migrateData(appData);
             if (!appData.targetCriteria) appData.targetCriteria = 75;
             if (!appData.semesters[appData.activeSemester]) appData.semesters[appData.activeSemester] = blankSemester();
+            const repaired = fixMisplacedSem3(appData);
             Object.values(appData.semesters).forEach(syncSubjects);
+            if (repaired) saveData();
 
             currentDate = clampToSemester(currentDate);
             document.getElementById('target-criteria').value = appData.targetCriteria;
