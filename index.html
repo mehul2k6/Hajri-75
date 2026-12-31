@@ -868,6 +868,48 @@
             return `${startStr} - ${endStr}`;
         }
 
+        // A join set by Merge/Split wins; otherwise equal neighbouring subjects merge automatically
+        function isJoined(day, i) {
+            const same = day.slots[i].trim() === day.slots[i + 1].trim();
+            const manual = day.joins ? day.joins[i] : undefined;
+            return same && (manual ?? day.slots[i].trim() !== "");
+        }
+
+        function blockEnd(day, start) {
+            let end = start;
+            while (end < SLOTS - 1 && isJoined(day, end)) end++;
+            return end;
+        }
+
+        function blockStatus(record, start, end) {
+            for (let i = start; i <= end; i++) if (record.slots[i]) return record.slots[i];
+            return null;
+        }
+
+        async function mergeNext(dayName, start) {
+            readTimetableInputs();
+            const day = sem().schedule[dayName];
+            const end = blockEnd(day, start);
+            const nextEnd = blockEnd(day, end + 1);
+            const a = day.slots[start], b = day.slots[end + 1];
+            if (a && b && a !== b && !await askConfirmation("Merge these periods?", `${b} will be replaced by ${a}.`)) return;
+            day.joins = day.joins || {};
+            for (let i = start; i <= nextEnd; i++) {
+                day.slots[i] = a || b;
+                if (i < nextEnd) day.joins[i] = true;
+            }
+            renderTimetableGrid();
+        }
+
+        function splitPeriods(dayName, start) {
+            readTimetableInputs();
+            const day = sem().schedule[dayName];
+            const end = blockEnd(day, start);
+            day.joins = day.joins || {};
+            for (let i = start; i < end; i++) day.joins[i] = false;
+            renderTimetableGrid();
+        }
+
         // Keeps every subject used in a timetable present in that semester's subject list
         function syncSubjects(semester) {
             const all = new Set(semester.subjects || []);
@@ -1049,11 +1091,10 @@
                 while (i < SLOTS) {
                     const subject = dailyTemplate[i].trim();
                     if (subject !== "") {
-                        let span = 1;
-                        while (i + span < SLOTS && dailyTemplate[i + span].trim() === subject) span++;
+                        const span = blockEnd(sem().schedule[dayName], i) - i + 1;
                         if (!replacedSlots.has(i)) {
                             if (!stats[subject]) stats[subject] = { attended: 0, missed: 0, gt: 0, held: 0 };
-                            const status = dayRecord.slots[i];
+                            const status = blockStatus(dayRecord, i, i + span - 1);
                             if (status === 'attended') { stats[subject].attended++; stats[subject].held++; } 
                             else if (status === 'missed') { stats[subject].missed++; stats[subject].held++; } 
                             else if (status === 'gt') { stats[subject].gt++; }
@@ -1094,11 +1135,11 @@
                 while (i < SLOTS) {
                     const subject = dailyTemplate[i].trim();
                     if (subject !== "") {
-                        let span = 1;
-                        while (i + span < SLOTS && dailyTemplate[i + span].trim() === subject) span++;
+                        const span = blockEnd(sem().schedule[dayName], i) - i + 1;
                         if (!replacedSlots.has(i)) {
-                            if (dayRecord.slots[i] === 'missed' || dayRecord.slots[i] === 'gt') {
-                                const listToPush = dayRecord.slots[i] === 'gt' ? missedList.gt : missedList.personal;
+                            const status = blockStatus(dayRecord, i, i + span - 1);
+                            if (status === 'missed' || status === 'gt') {
+                                const listToPush = status === 'gt' ? missedList.gt : missedList.personal;
                                 listToPush.push({
                                     dateObj: recordDate, dateString: dateStr, subject: subject, time: getMergedTime(i, i + span - 1), type: 'regular'
                                 });
@@ -1259,15 +1300,14 @@
             for (let i = 0; i < SLOTS; i++) {
                 const subjectName = template.slots[i].trim();
                 if (subjectName !== "") {
-                    let mergedIndices = [i];
-                    let j = i + 1;
-                    while (j < SLOTS && template.slots[j].trim() === subjectName) { mergedIndices.push(j); j++; }
+                    const j = blockEnd(template, i) + 1;
+                    const mergedIndices = Array.from({ length: j - i }, (_, k) => i + k);
 
                     if (!replacedSlots.has(i)) {
                         hasClasses = true;
                         const timeSlot = getMergedTime(mergedIndices[0], mergedIndices[mergedIndices.length - 1]);
                         let selectedStatus = null;
-                        if (dateRecord && dateRecord.slots[mergedIndices[0]]) selectedStatus = dateRecord.slots[mergedIndices[0]];
+                        if (dateRecord) selectedStatus = blockStatus(dateRecord, i, j - 1);
 
                         const baseBtn = "flex-1 md:w-auto py-2.5 px-3 rounded-lg text-sm font-bold transition-all duration-200 active:scale-95 flex items-center justify-center gap-2 border border-transparent";
                         const btnAtt = selectedStatus === 'attended' ? `${baseBtn} btn-selected-attended` : `${baseBtn} text-slate-500 hover:bg-emerald-50 hover:text-emerald-600`;
@@ -1276,7 +1316,7 @@
                         const btnCan = selectedStatus === 'cancelled' ? `${baseBtn} btn-selected-cancelled` : `${baseBtn} text-slate-500 hover:bg-slate-200 hover:text-slate-700`;
 
                         const accentColor = selectedStatus === 'attended' ? 'bg-emerald-500' : selectedStatus === 'missed' ? 'bg-rose-500' : selectedStatus === 'gt' ? 'bg-purple-500' : selectedStatus === 'cancelled' ? 'bg-slate-500' : 'bg-blue-500';
-                        const badgeHTML = mergedIndices.length > 1 ? '<span class="text-[10px] font-black text-blue-700 bg-blue-100 px-2 py-0.5 rounded-md ml-2 align-middle border border-blue-200 tracking-wide uppercase">2 Hr Lab</span>' : '';
+                        const badgeHTML = mergedIndices.length > 1 ? `<span class="text-[10px] font-black text-blue-700 bg-blue-100 px-2 py-0.5 rounded-md ml-2 align-middle border border-blue-200 tracking-wide ">${mergedIndices.length} periods merged</span>` : '';
                         const arrayStr = `[${mergedIndices.join(',')}]`;
 
                         listDiv.innerHTML += `
@@ -1469,11 +1509,16 @@
                 const dayData = sem().schedule[day];
                 let rowHTML = `<tr class="border-b border-slate-200 bg-white hover:bg-slate-50 transition-colors"><td class="p-3 border-r border-slate-200 bg-white sticky left-0 z-10 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]"><div class="font-extrabold text-slate-800">${day}</div><label class="flex items-center space-x-2 mt-1.5 cursor-pointer select-none group w-max"><input type="checkbox" id="holiday-${day}" class="w-4 h-4 text-blue-600 border-slate-300 rounded focus:ring-blue-500 transition-colors cursor-pointer" ${dayData.holiday ? 'checked' : ''} onchange="toggleRowDisabled('${day}')"><span class="text-xs font-semibold text-slate-500 group-hover:text-slate-700 transition-colors">Day Off</span></label></td>`;
                 for (let i = 0; i < SLOTS; i++) {
+                    const end = blockEnd(dayData, i);
+                    const span = end - i + 1;
+                    const btn = (fn, label) => `<button type="button" onclick="${fn}('${day}', ${i})" ${dayData.holiday ? 'disabled' : ''} class="merge-${day} text-[11px] font-bold text-blue-600 hover:bg-blue-50 rounded px-2 py-1 disabled:opacity-40">${label}</button>`;
+                    const buttons = `<div class="flex justify-center gap-1 mt-1">${span > 1 ? btn('splitPeriods', 'Split') : ''}${end < SLOTS - 1 ? btn('mergeNext', 'Merge next') : ''}</div>`;
                     const subj = dayData.slots[i];
                     const isDisabled = dayData.holiday ? 'disabled' : '';
                     const opacityClass = dayData.holiday ? 'opacity-50 bg-slate-50' : '';
                     const options = getUniqueSubjects().map(name => `<option value="${escapeHtml(name)}" ${name === subj ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('');
-                    rowHTML += `<td class="p-2 border-r border-slate-200 align-top ${opacityClass} transition-opacity duration-300" id="td-${day}-${i}"><select id="name-${day}-${i}" title="${escapeHtml(subj)}" onchange="this.title = this.value" class="w-full text-xs text-slate-700 font-medium bg-white rounded-md p-2 border border-slate-300 focus:border-blue-500 focus:ring-2 outline-none cursor-pointer disabled:cursor-not-allowed" ${isDisabled}><option value="">-- Free --</option>${options}</select></td>`;
+                    rowHTML += `<td colspan="${span}" class="p-2 border-r border-slate-200 align-top ${opacityClass} transition-opacity duration-300" id="td-${day}-${i}"><select data-span="${span}" id="name-${day}-${i}" title="${escapeHtml(subj)}" onchange="this.title = this.value" class="w-full text-xs text-slate-700 font-medium bg-white rounded-md p-2 border border-slate-300 focus:border-blue-500 focus:ring-2 outline-none cursor-pointer disabled:cursor-not-allowed" ${isDisabled}><option value="">-- Free --</option>${options}</select>${buttons}</td>`;
+                    i = end;
                 }
                 rowHTML += `</tr>`;
                 tbody.innerHTML += rowHTML;
@@ -1555,17 +1600,22 @@
             for (let i = 0; i < SLOTS; i++) {
                 const picker = document.getElementById(`name-${day}-${i}`);
                 const td = document.getElementById(`td-${day}-${i}`);
+                if (!picker) continue;
                 picker.disabled = isHoliday;
                 if (isHoliday) { td.classList.add('opacity-50', 'bg-slate-50'); picker.classList.remove('hover:border-slate-300'); } 
                 else { td.classList.remove('opacity-50', 'bg-slate-50'); picker.classList.add('hover:border-slate-300'); }
             }
+            document.querySelectorAll(`.merge-${day}`).forEach(b => b.disabled = isHoliday);
         }
 
         function readTimetableInputs() {
             for (let i = 0; i < SLOTS; i++) { sem().slotTimings[i] = document.getElementById(`time-slot-${i}`).value.trim(); }
             ORDERED_DAYS.forEach(day => {
                 sem().schedule[day].holiday = document.getElementById(`holiday-${day}`).checked;
-                for (let i = 0; i < SLOTS; i++) { sem().schedule[day].slots[i] = document.getElementById(`name-${day}-${i}`).value.trim(); }
+                document.querySelectorAll(`[id^="name-${day}-"]`).forEach(picker => {
+                    const start = Number(picker.id.split('-').pop());
+                    for (let k = 0; k < Number(picker.dataset.span); k++) sem().schedule[day].slots[start + k] = picker.value.trim();
+                });
             });
         }
 
@@ -1593,8 +1643,7 @@
                 for (let i = 0; i < SLOTS; i++) {
                     const subj = template.slots[i].trim();
                     if (subj !== "") {
-                        let span = 1;
-                        while (i + span < SLOTS && template.slots[i + span].trim() === subj) span++;
+                        const span = blockEnd(template, i) - i + 1;
                         replaceSelect.innerHTML += `<option value="${i}">${subj} (${getMergedTime(i, i + span - 1)})</option>`;
                         i += span - 1;
                     }
