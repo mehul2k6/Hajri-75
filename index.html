@@ -73,10 +73,10 @@
         <button onclick="toggleSidebar()" class="w-10 h-10 flex items-center justify-center text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors active:scale-95">
             <i class="fas fa-bars text-xl"></i>
         </button>
-        <h1 class="text-lg md:text-xl font-extrabold text-slate-800 absolute left-1/2 transform -translate-x-1/2 w-max tracking-tight" id="greeting-title">
+        <h1 class="flex-1 min-w-0 truncate text-center px-2 text-lg md:text-xl font-extrabold text-slate-800 tracking-tight" id="greeting-title">
             Hello :)
         </h1>
-        <div class="w-10"></div>
+        <select id="semester-select" onchange="switchSemester(this.value)" aria-label="Select semester" class="text-sm font-extrabold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2 py-2 outline-none cursor-pointer focus:ring-2 focus:ring-blue-500"></select>
     </header>
 
     <!-- Sidebar Overlay -->
@@ -128,9 +128,21 @@
                     <span id="display-date" class="font-black text-slate-800 text-lg md:text-xl tracking-tight"></span>
                     <span id="display-day" class="text-[10px] md:text-xs text-blue-600 font-black tracking-widest uppercase bg-blue-50 px-2.5 py-0.5 rounded-full mt-1"></span>
                 </div>
-                <button id="btn-next-date" onclick="changeDate(1)" class="w-12 h-12 flex items-center justify-center bg-slate-50 text-slate-600 rounded-xl hover:bg-blue-50 hover:text-blue-600 transition-colors active:scale-95">
+                <button id="btn-next-date" onclick="changeDate(1)" class="w-12 h-12 flex items-center justify-center bg-slate-50 text-slate-600 rounded-xl hover:bg-blue-50 hover:text-blue-600 transition-colors active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
                     <i class="fas fa-chevron-right text-lg"></i>
                 </button>
+            </div>
+
+            <!-- Semester Date Range -->
+            <div class="bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <span class="font-bold text-slate-700"><i class="fas fa-calendar-alt text-blue-500 mr-2"></i><span id="range-text"></span></span>
+                    <span id="range-progress-text" class="text-xs font-bold text-slate-500"></span>
+                    <button id="range-set-btn" onclick="switchTab('profile')" class="hidden text-xs font-bold text-blue-600 hover:underline">Set dates</button>
+                </div>
+                <div id="range-bar-wrap" class="hidden mt-2 w-full bg-slate-200 rounded-full h-1.5">
+                    <div id="range-bar" class="bg-blue-500 h-1.5 rounded-full transition-all duration-500"></div>
+                </div>
             </div>
 
             <!-- Action Headers -->
@@ -267,7 +279,7 @@
                     </div>
                     <div>
                         <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Semester</label>
-                        <input type="text" id="student-semester" onchange="updateStudentInfo('semester', this.value)" placeholder="Enter Semester" class="w-full p-3 text-sm font-semibold border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition bg-slate-50">
+                        <p class="p-3 text-sm font-semibold text-slate-500 bg-slate-50 border border-slate-200 rounded-xl">Change it from the dropdown at the top</p>
                     </div>
                 </div>
             </div>
@@ -431,34 +443,91 @@
         const ORDERED_DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
         const SLOTS = 7;
 
-        const START_DATE = new Date("2026-07-13T00:00:00");
-        let currentDate = new Date();
-        if (currentDate < START_DATE) currentDate = new Date(START_DATE);
+        const TOTAL_SEMESTERS = 8;
+        // Your existing data (saved before semesters were added) belongs to this semester
+        const LEGACY_SEMESTER = 3;
+        const LEGACY_START_DATE = "2026-07-13";
+        let currentDate = startOfDay(new Date());
 
-        let defaultData = {
-            studentName: "",
-            studentSection: "Mech - Section 1 (M1B2)",
-            studentSemester: "",
-            semesterStart: "",
-            semesterEnd: "",
-            targetCriteria: 75,
-            slotTimings: [
-                "9:00 - 10:00 AM", "10:00 - 11:00 AM", "11:00 - 12:00 PM",
-                "12:00 - 1:00 PM", "2:30 - 3:30 PM", "3:30 - 4:30 PM", "4:30 - 5:30 PM"
-            ],
-            schedule: {
-                "Monday": { holiday: false, slots: ["Mechanism of Machines", "Applied Numerical Methods", "Engineering Thermodynamics", "Mechanics of Materials", "", "", ""] },
-                "Tuesday": { holiday: false, slots: ["Applied Numerical Methods", "Material Science and Engineering", "Mechanics of Materials", "Engineering Thermodynamics", "Material Characterization Lab", "Material Characterization Lab", ""] },
-                "Wednesday": { holiday: false, slots: ["Mechanism of Machines", "Material Science and Engineering", "Entrepreneurship and ERP", "Engineering Thermodynamics", "", "", ""] },
-                "Thursday": { holiday: false, slots: ["Entrepreneurship and ERP", "Mechanics of Materials", "Mechanics of Materials Lab", "Mechanics of Materials Lab", "Applied Numerical Methods", "", ""] },
-                "Friday": { holiday: false, slots: ["Mechanism of Machines", "Applied Numerical Methods", "Material Science and Engineering", "Entrepreneurship and ERP", "Mechanism of Machines Lab", "Mechanism of Machines Lab", ""] },
-                "Saturday": { holiday: true, slots: Array(7).fill("") },
-                "Sunday": { holiday: true, slots: Array(7).fill("") }
-            },
-            records: {}
-        };
+        function blankSemester() {
+            const schedule = {};
+            ORDERED_DAYS.forEach(day => {
+                schedule[day] = { holiday: day === "Saturday" || day === "Sunday", slots: Array(SLOTS).fill("") };
+            });
+            return {
+                studentSection: "",
+                semesterStart: "",
+                semesterEnd: "",
+                slotTimings: [
+                    "9:00 - 10:00 AM", "10:00 - 11:00 AM", "11:00 - 12:00 PM",
+                    "12:00 - 1:00 PM", "2:30 - 3:30 PM", "3:30 - 4:30 PM", "4:30 - 5:30 PM"
+                ],
+                schedule: schedule,
+                records: {}
+            };
+        }
 
-        let appData = defaultData;
+        function defaultLegacySemester() {
+            const s = blankSemester();
+            s.studentSection = "Mech - Section 1 (M1B2)";
+            s.semesterStart = LEGACY_START_DATE;
+            const fill = (day, list) => list.forEach((name, i) => s.schedule[day].slots[i] = name);
+            fill("Monday", ["Mechanism of Machines", "Applied Numerical Methods", "Engineering Thermodynamics", "Mechanics of Materials"]);
+            fill("Tuesday", ["Applied Numerical Methods", "Material Science and Engineering", "Mechanics of Materials", "Engineering Thermodynamics", "Material Characterization Lab", "Material Characterization Lab"]);
+            fill("Wednesday", ["Mechanism of Machines", "Material Science and Engineering", "Entrepreneurship and ERP", "Engineering Thermodynamics"]);
+            fill("Thursday", ["Entrepreneurship and ERP", "Mechanics of Materials", "Mechanics of Materials Lab", "Mechanics of Materials Lab", "Applied Numerical Methods"]);
+            fill("Friday", ["Mechanism of Machines", "Applied Numerical Methods", "Material Science and Engineering", "Entrepreneurship and ERP", "Mechanism of Machines Lab", "Mechanism of Machines Lab"]);
+            return s;
+        }
+
+        function defaultAppData() {
+            return {
+                version: 2,
+                studentName: "",
+                targetCriteria: 75,
+                activeSemester: LEGACY_SEMESTER,
+                semesters: { [LEGACY_SEMESTER]: defaultLegacySemester() }
+            };
+        }
+
+        // Converts the old single-semester format into the new one without dropping anything
+        function migrateData(data) {
+            if (data.semesters) return data;
+            localStorage.setItem('attendanceTrackerBackup_v1', JSON.stringify(data));
+
+            const typed = parseInt(String(data.studentSemester || "").replace(/\D/g, ''), 10);
+            const number = (typed >= 1 && typed <= TOTAL_SEMESTERS) ? typed : LEGACY_SEMESTER;
+            const old = defaultLegacySemester();
+            const records = data.records || {};
+            const earliest = Object.keys(records).sort()[0];
+            let start = data.semesterStart || LEGACY_START_DATE;
+            if (!data.semesterStart && earliest && earliest < start) start = earliest;
+
+            return {
+                version: 2,
+                studentName: data.studentName || "",
+                targetCriteria: data.targetCriteria || 75,
+                activeSemester: number,
+                semesters: {
+                    [number]: {
+                        studentSection: data.studentSection ?? data.batchName ?? old.studentSection,
+                        semesterStart: start,
+                        semesterEnd: data.semesterEnd || "",
+                        slotTimings: data.slotTimings || old.slotTimings,
+                        schedule: data.schedule || old.schedule,
+                        records: records
+                    }
+                }
+            };
+        }
+
+        // Data of the semester currently selected in the dropdown
+        function sem() {
+            return appData.semesters[appData.activeSemester];
+        }
+
+        let appData = defaultAppData();
+        let cloudLoadFailed = false;
         let currentUser = null;
         let isSignUpMode = false;
         let confirmResolver = null;
@@ -645,7 +714,7 @@
         // --- DATA PERSISTENCE ---
         async function saveData() {
             localStorage.setItem('attendanceTrackerBackup', JSON.stringify(appData));
-            if (supabaseClient && currentUser) {
+            if (supabaseClient && currentUser && !cloudLoadFailed) {
                 try {
                     const { error } = await supabaseClient.from('user_data').upsert({
                         user_id: currentUser.id, app_data: appData, updated_at: new Date().toISOString()
@@ -656,31 +725,104 @@
         }
 
         async function loadDataFromCloud() {
+            cloudLoadFailed = false;
             if (supabaseClient && currentUser) {
                 try {
                     const { data, error } = await supabaseClient.from('user_data').select('app_data').eq('user_id', currentUser.id).maybeSingle();
+                    if (error) throw error;
                     if (data && data.app_data) appData = data.app_data;
-                } catch (error) { console.error("Cloud data fetch failed:", error); }
+                } catch (error) {
+                    // Do not overwrite the cloud copy with data we could not compare against it
+                    cloudLoadFailed = true;
+                    console.error("Cloud data fetch failed:", error);
+                    showToast("Couldn't load cloud data. Refresh before making changes.", "error");
+                }
             } else {
                 const localBackup = JSON.parse(localStorage.getItem('attendanceTrackerBackup'));
                 if (localBackup) appData = localBackup;
             }
 
-            // Defaults & structural cleanups
-            if (appData.studentName === undefined) appData.studentName = "";
-            if (appData.studentSection === undefined) appData.studentSection = appData.batchName || "";
-            if (appData.studentSemester === undefined) appData.studentSemester = "";
-            if (appData.semesterStart === undefined) appData.semesterStart = "";
-            if (appData.semesterEnd === undefined) appData.semesterEnd = "";
+            appData = migrateData(appData);
             if (!appData.targetCriteria) appData.targetCriteria = 75;
-            
-            // Cleanup deprecated properties
-            if (appData.examRanges !== undefined) delete appData.examRanges;
-            if (typeof appData.semesterHolidays === 'string') delete appData.semesterHolidays;
-            if (typeof appData.examDays === 'string') delete appData.examDays;
+            if (!appData.semesters[appData.activeSemester]) appData.semesters[appData.activeSemester] = blankSemester();
 
+            currentDate = clampToSemester(currentDate);
             document.getElementById('target-criteria').value = appData.targetCriteria;
             renderAll();
+        }
+
+        // --- SEMESTER HELPERS ---
+        function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+
+        // "YYYY-MM-DD" -> local midnight, or null if empty / half typed
+        function parseDate(str) {
+            if (!str) return null;
+            const d = new Date(str + "T00:00:00");
+            return (isNaN(d) || d.getFullYear() < 2000) ? null : d;
+        }
+
+        function getRange() {
+            const start = parseDate(sem().semesterStart);
+            const end = parseDate(sem().semesterEnd);
+            if (start && end && start > end) return { start: null, end: null };
+            return { start, end };
+        }
+
+        function inRange(dateStr) {
+            const { start, end } = getRange();
+            const d = parseDate(dateStr);
+            return (!start || d >= start) && (!end || d <= end);
+        }
+
+        function clampToSemester(date) {
+            const { start, end } = getRange();
+            if (start && date < start) return new Date(start);
+            if (end && date > end) return new Date(end);
+            return date;
+        }
+
+        function switchSemester(value) {
+            const number = parseInt(value, 10);
+            if (!appData.semesters[number]) {
+                const fresh = blankSemester();
+                fresh.slotTimings = [...sem().slotTimings];
+                appData.semesters[number] = fresh;
+                showToast(`Semester ${number} created. Set its dates and timetable.`, "info");
+            }
+            appData.activeSemester = number;
+            currentDate = clampToSemester(startOfDay(new Date()));
+            saveData();
+            renderAll();
+        }
+
+        function renderSemesterSelect() {
+            const select = document.getElementById('semester-select');
+            select.innerHTML = '';
+            for (let n = 1; n <= TOTAL_SEMESTERS; n++) {
+                select.innerHTML += `<option value="${n}">Sem ${n}</option>`;
+            }
+            select.value = appData.activeSemester;
+        }
+
+        function renderRangeInfo() {
+            const { start, end } = getRange();
+            const fmt = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+            const text = document.getElementById('range-text');
+            const progress = document.getElementById('range-progress-text');
+            const barWrap = document.getElementById('range-bar-wrap');
+
+            text.innerText = `Sem ${appData.activeSemester}: ${start ? fmt(start) : 'Start not set'} to ${end ? fmt(end) : 'End not set'}`;
+            document.getElementById('range-set-btn').classList.toggle('hidden', Boolean(start && end));
+            barWrap.classList.toggle('hidden', !(start && end));
+            progress.innerText = '';
+
+            if (start && end) {
+                const DAY_MS = 86400000;
+                const total = Math.round((end - start) / DAY_MS) + 1;
+                const day = Math.round((currentDate - start) / DAY_MS) + 1;
+                progress.innerText = `Day ${day} of ${total}`;
+                document.getElementById('range-bar').style.width = `${(day / total) * 100}%`;
+            }
         }
 
         // --- UTILITIES ---
@@ -705,48 +847,53 @@
         }
 
         function getMergedTime(startIdx, endIdx) {
-            if (startIdx === endIdx) return appData.slotTimings[startIdx];
-            let startStr = appData.slotTimings[startIdx].split('-')[0].trim();
-            let endStr = appData.slotTimings[endIdx].split('-')[1] ? appData.slotTimings[endIdx].split('-')[1].trim() : appData.slotTimings[endIdx];
+            if (startIdx === endIdx) return sem().slotTimings[startIdx];
+            let startStr = sem().slotTimings[startIdx].split('-')[0].trim();
+            let endStr = sem().slotTimings[endIdx].split('-')[1] ? sem().slotTimings[endIdx].split('-')[1].trim() : sem().slotTimings[endIdx];
             return `${startStr} - ${endStr}`;
         }
 
         function getUniqueSubjects() {
             let subjects = new Set();
             ORDERED_DAYS.forEach(day => {
-                appData.schedule[day].slots.forEach(s => { if (s.trim() !== "") subjects.add(s.trim()); });
+                sem().schedule[day].slots.forEach(s => { if (s.trim() !== "") subjects.add(s.trim()); });
             });
             return Array.from(subjects).sort();
         }
 
         function updateStudentInfo(field, val) {
             if (field === 'name') appData.studentName = val;
-            if (field === 'section') appData.studentSection = val;
-            if (field === 'semester') appData.studentSemester = val;
+            if (field === 'section') sem().studentSection = val;
             updateGreeting();
             saveData();
         }
         
         function updateSemesterDates(field, val) {
-            if (field === 'start') appData.semesterStart = val;
-            if (field === 'end') appData.semesterEnd = val;
-            updateWorkingDaysDisplay();
+            if (field === 'start') sem().semesterStart = val;
+            if (field === 'end') sem().semesterEnd = val;
+            const { start, end } = getRange();
+            if (sem().semesterStart && sem().semesterEnd && parseDate(sem().semesterStart) && parseDate(sem().semesterEnd) && !start && !end) {
+                showToast("End date is before start date", "error");
+            }
+            currentDate = clampToSemester(startOfDay(new Date()));
             saveData();
+            // Refresh everything except the date inputs, so typing isn't interrupted
+            renderViews();
         }
 
         function updateWorkingDaysDisplay() {
             const displayWithGt = document.getElementById('working-days-with-gt');
             const displayWithoutGt = document.getElementById('working-days-without-gt');
             
-            if (!appData.semesterStart || !appData.semesterEnd) {
+            if (!sem().semesterStart || !sem().semesterEnd) {
                 displayWithGt.innerText = "--";
                 displayWithoutGt.innerText = "--";
                 return;
             }
 
-            const start = new Date(appData.semesterStart);
-            const end = new Date(appData.semesterEnd);
-            if (start > end) {
+            const start = parseDate(sem().semesterStart);
+            const end = parseDate(sem().semesterEnd);
+            if (!start || !end || start > end) {
                 displayWithGt.innerText = "Err";
                 displayWithoutGt.innerText = "Err";
                 return;
@@ -769,10 +916,10 @@
                 const dayName = DAYS[current.getDay()];
                 
                 // Weekly holiday (from schedule template)
-                const isWeeklyOff = appData.schedule[dayName] && appData.schedule[dayName].holiday;
+                const isWeeklyOff = sem().schedule[dayName] && sem().schedule[dayName].holiday;
                 
                 // Holiday marked in daily records
-                const isHoliday = appData.records[dateStr] && appData.records[dateStr].isHoliday;
+                const isHoliday = sem().records[dateStr] && sem().records[dateStr].isHoliday;
 
                 if (!isWeeklyOff && !isHoliday) {
                     standardWorkingDays++;
@@ -805,7 +952,7 @@
         function changeDate(days) {
             let newDate = new Date(currentDate);
             newDate.setDate(newDate.getDate() + days);
-            if (newDate >= START_DATE) {
+            if (formatDate(clampToSemester(newDate)) === formatDate(newDate)) {
                 currentDate = newDate;
                 const dailyList = document.getElementById('daily-classes-list');
                 dailyList.classList.remove('fade-in');
@@ -818,17 +965,17 @@
         // --- STATS & HISTORY CALCULATION ---
         function calculateStats() {
             let stats = {};
-            Object.values(appData.schedule).forEach(day => {
+            Object.values(sem().schedule).forEach(day => {
                 day.slots.forEach(subject => {
                     if (subject.trim() !== "") stats[subject.trim()] = { attended: 0, missed: 0, gt: 0, held: 0 };
                 });
             });
 
-            for (const [dateStr, dayRecord] of Object.entries(appData.records)) {
-                if (dayRecord.isHoliday) continue;
+            for (const [dateStr, dayRecord] of Object.entries(sem().records)) {
+                if (dayRecord.isHoliday || !inRange(dateStr)) continue;
                 const recordDate = new Date(dateStr + "T00:00:00");
                 const dayName = DAYS[recordDate.getDay()];
-                const dailyTemplate = appData.schedule[dayName] ? appData.schedule[dayName].slots : Array(7).fill("");
+                const dailyTemplate = sem().schedule[dayName] ? sem().schedule[dayName].slots : Array(7).fill("");
 
                 let replacedSlots = new Set();
                 if (dayRecord.extra) {
@@ -868,12 +1015,12 @@
 
         function getMissedClasses() {
             let missedList = { personal: [], gt: [] };
-            for (const [dateStr, dayRecord] of Object.entries(appData.records)) {
-                if (dayRecord.isHoliday) continue;
+            for (const [dateStr, dayRecord] of Object.entries(sem().records)) {
+                if (dayRecord.isHoliday || !inRange(dateStr)) continue;
 
                 const recordDate = new Date(dateStr + "T00:00:00");
                 const dayName = DAYS[recordDate.getDay()];
-                const dailyTemplate = appData.schedule[dayName] ? appData.schedule[dayName].slots : Array(7).fill("");
+                const dailyTemplate = sem().schedule[dayName] ? sem().schedule[dayName].slots : Array(7).fill("");
 
                 let replacedSlots = new Set();
                 if (dayRecord.extra) {
@@ -917,8 +1064,8 @@
         }
         
         function saveDailyMissedReason(dateStr, reason) {
-            if (!appData.records[dateStr]) return;
-            appData.records[dateStr].dayReason = reason;
+            if (!sem().records[dateStr]) return;
+            sem().records[dateStr].dayReason = reason;
             saveData();
             showToast("Reason saved", "success");
         }
@@ -945,11 +1092,15 @@
         // --- RENDERING FUNCTIONS ---
         function renderAll() {
             document.getElementById('student-name').value = appData.studentName || "";
-            document.getElementById('student-section').value = appData.studentSection || "";
-            document.getElementById('student-semester').value = appData.studentSemester || "";
-            document.getElementById('semester-start').value = appData.semesterStart || "";
-            document.getElementById('semester-end').value = appData.semesterEnd || "";
+            document.getElementById('student-section').value = sem().studentSection || "";
+            document.getElementById('semester-start').value = sem().semesterStart || "";
+            document.getElementById('semester-end').value = sem().semesterEnd || "";
             
+            renderSemesterSelect();
+            renderViews();
+        }
+
+        function renderViews() {
             updateGreeting();
             
             const stats = calculateStats();
@@ -965,14 +1116,16 @@
         function renderDateUI() {
             document.getElementById('display-date').innerText = currentDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
             document.getElementById('display-day').innerText = DAYS[currentDate.getDay()];
-            const isAtStart = formatDate(currentDate) === formatDate(START_DATE);
-            document.getElementById('btn-prev-date').disabled = isAtStart;
+            const { start, end } = getRange();
+            document.getElementById('btn-prev-date').disabled = Boolean(start && currentDate <= start);
+            document.getElementById('btn-next-date').disabled = Boolean(end && currentDate >= end);
+            renderRangeInfo();
         }
 
         function renderDailyClasses() {
             const dateStr = formatDate(currentDate);
             const dayName = DAYS[currentDate.getDay()];
-            const template = appData.schedule[dayName];
+            const template = sem().schedule[dayName];
 
             const listDiv = document.getElementById('daily-classes-list');
             const noMsg = document.getElementById('no-classes-msg');
@@ -981,7 +1134,7 @@
             const actionBtns = document.getElementById('day-action-buttons');
 
             listDiv.innerHTML = '';
-            let dateRecord = appData.records[dateStr];
+            let dateRecord = sem().records[dateStr];
             let isSpecialHoliday = dateRecord ? dateRecord.isHoliday : false;
             let isWeeklyHoliday = template.holiday;
 
@@ -1247,12 +1400,12 @@
             const tbody = document.getElementById('timetable-body');
             let headerHTML = `<th class="p-4 font-bold text-slate-600 w-28 border-r border-slate-200 bg-slate-50 sticky left-0 z-10 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">Day</th>`;
             for (let i = 0; i < SLOTS; i++) {
-                headerHTML += `<th class="p-3 font-semibold text-center border-r border-slate-200 min-w-[120px]"><div class="text-xs text-blue-600 font-bold uppercase tracking-wider mb-1.5">Period ${i + 1}</div><input type="text" id="time-slot-${i}" value="${appData.slotTimings[i]}" class="w-full text-center text-xs font-medium text-slate-700 bg-white rounded-md p-1.5 border border-slate-300 focus:ring-2 focus:ring-blue-500 outline-none transition-shadow"></th>`;
+                headerHTML += `<th class="p-3 font-semibold text-center border-r border-slate-200 min-w-[120px]"><div class="text-xs text-blue-600 font-bold uppercase tracking-wider mb-1.5">Period ${i + 1}</div><input type="text" id="time-slot-${i}" value="${sem().slotTimings[i]}" class="w-full text-center text-xs font-medium text-slate-700 bg-white rounded-md p-1.5 border border-slate-300 focus:ring-2 focus:ring-blue-500 outline-none transition-shadow"></th>`;
             }
             thead.innerHTML = headerHTML;
             tbody.innerHTML = '';
             ORDERED_DAYS.forEach(day => {
-                const dayData = appData.schedule[day];
+                const dayData = sem().schedule[day];
                 let rowHTML = `<tr class="border-b border-slate-200 bg-white hover:bg-slate-50 transition-colors"><td class="p-3 border-r border-slate-200 bg-white sticky left-0 z-10 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]"><div class="font-extrabold text-slate-800">${day}</div><label class="flex items-center space-x-2 mt-1.5 cursor-pointer select-none group w-max"><input type="checkbox" id="holiday-${day}" class="w-4 h-4 text-blue-600 border-slate-300 rounded focus:ring-blue-500 transition-colors cursor-pointer" ${dayData.holiday ? 'checked' : ''} onchange="toggleRowDisabled('${day}')"><span class="text-xs font-semibold text-slate-500 group-hover:text-slate-700 transition-colors">Day Off</span></label></td>`;
                 for (let i = 0; i < SLOTS; i++) {
                     const subj = dayData.slots[i];
@@ -1283,7 +1436,7 @@
                 if (currentDateStr !== item.dateString) {
                     if (groupHtml !== "") html += groupHtml + '</div></div>';
                     currentDateStr = item.dateString;
-                    const dailyReason = (appData.records[item.dateString] && appData.records[item.dateString].dayReason) ? appData.records[item.dateString].dayReason : "";
+                    const dailyReason = (sem().records[item.dateString] && sem().records[item.dateString].dayReason) ? sem().records[item.dateString].dayReason : "";
                     groupHtml = `<div class="bg-slate-50 p-4 rounded-xl border border-slate-200 shadow-sm w-full"><div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 pb-3 border-b border-slate-200 gap-3"><h4 class="text-sm font-bold text-slate-700 whitespace-nowrap"><i class="far fa-calendar-alt text-slate-400 mr-2"></i>${dateFormatted}</h4><div class="w-full md:w-1/2 lg:w-2/3"><input type="text" placeholder="Reason for missed classes..." value="${dailyReason.replace(/"/g, '&quot;')}" onchange="saveDailyMissedReason('${item.dateString}', this.value)" class="w-full text-xs bg-white border border-slate-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-200 outline-none transition-all placeholder:text-slate-400"></div></div><div class="flex flex-col gap-2">`;
                 }
 
@@ -1306,32 +1459,32 @@
         function markWorkingDay() {
             const dateStr = formatDate(currentDate);
             const dayName = DAYS[currentDate.getDay()];
-            const template = appData.schedule[dayName];
-            if (!appData.records[dateStr]) appData.records[dateStr] = { isHoliday: false, slots: {} };
-            else appData.records[dateStr].isHoliday = false;
+            const template = sem().schedule[dayName];
+            if (!sem().records[dateStr]) sem().records[dateStr] = { isHoliday: false, slots: {} };
+            else sem().records[dateStr].isHoliday = false;
 
             for (let i = 0; i < SLOTS; i++) {
-                if (template.slots[i].trim() !== "") appData.records[dateStr].slots[i] = 'attended';
+                if (template.slots[i].trim() !== "") sem().records[dateStr].slots[i] = 'attended';
             }
             saveData(); renderAll(); showToast("Marked all classes as attended", "success");
         }
 
         function clearDay() {
             const dateStr = formatDate(currentDate);
-            if (appData.records[dateStr]) { delete appData.records[dateStr]; saveData(); renderAll(); showToast("Cleared daily logs", "info"); }
+            if (sem().records[dateStr]) { delete sem().records[dateStr]; saveData(); renderAll(); showToast("Cleared daily logs", "info"); }
         }
 
         function toggleDateHoliday() {
             const dateStr = formatDate(currentDate);
-            if (!appData.records[dateStr]) appData.records[dateStr] = { isHoliday: true, slots: {} };
-            else appData.records[dateStr].isHoliday = !appData.records[dateStr].isHoliday;
+            if (!sem().records[dateStr]) sem().records[dateStr] = { isHoliday: true, slots: {} };
+            else sem().records[dateStr].isHoliday = !sem().records[dateStr].isHoliday;
             saveData(); renderAll();
         }
         
         function markClass(indicesArray, status) {
             const dateStr = formatDate(currentDate);
-            if (!appData.records[dateStr]) appData.records[dateStr] = { isHoliday: false, slots: {} };
-            indicesArray.forEach(idx => { appData.records[dateStr].slots[idx] = status; });
+            if (!sem().records[dateStr]) sem().records[dateStr] = { isHoliday: false, slots: {} };
+            indicesArray.forEach(idx => { sem().records[dateStr].slots[idx] = status; });
             saveData(); renderAll();
         }
 
@@ -1347,11 +1500,11 @@
         }
 
         function saveTimetable() {
-            for (let i = 0; i < SLOTS; i++) { appData.slotTimings[i] = document.getElementById(`time-slot-${i}`).value; }
+            for (let i = 0; i < SLOTS; i++) { sem().slotTimings[i] = document.getElementById(`time-slot-${i}`).value; }
             ORDERED_DAYS.forEach(day => {
                 const isHoliday = document.getElementById(`holiday-${day}`).checked;
-                appData.schedule[day].holiday = isHoliday;
-                for (let i = 0; i < SLOTS; i++) { appData.schedule[day].slots[i] = document.getElementById(`name-${day}-${i}`).value.trim(); }
+                sem().schedule[day].holiday = isHoliday;
+                for (let i = 0; i < SLOTS; i++) { sem().schedule[day].slots[i] = document.getElementById(`name-${day}-${i}`).value.trim(); }
             });
             saveData(); renderAll(); switchTab('dashboard'); showToast("Timetable saved successfully!", "success");
         }
@@ -1366,7 +1519,7 @@
             toggleExchangeDropdown();
 
             const dayName = DAYS[currentDate.getDay()];
-            const template = appData.schedule[dayName];
+            const template = sem().schedule[dayName];
             const replaceSelect = document.getElementById('extra-replace-slot');
             replaceSelect.innerHTML = '<option value="">-- Select class to replace --</option>';
 
@@ -1402,10 +1555,10 @@
             if (isExchange && replaceSlot === "") { showToast("Please select a class to replace.", "error"); return; }
 
             const dateStr = formatDate(currentDate);
-            if (!appData.records[dateStr]) appData.records[dateStr] = { isHoliday: false, slots: {} };
-            if (!appData.records[dateStr].extra) appData.records[dateStr].extra = [];
+            if (!sem().records[dateStr]) sem().records[dateStr] = { isHoliday: false, slots: {} };
+            if (!sem().records[dateStr].extra) sem().records[dateStr].extra = [];
 
-            appData.records[dateStr].extra.push({
+            sem().records[dateStr].extra.push({
                 id: Date.now(), subject: subject, time: time, replacedSlot: replaceSlot !== null ? parseInt(replaceSlot) : null, status: null
             });
 
@@ -1414,8 +1567,8 @@
 
         function markExtraClass(id, status) {
             const dateStr = formatDate(currentDate);
-            if (appData.records[dateStr] && appData.records[dateStr].extra) {
-                const ext = appData.records[dateStr].extra.find(e => e.id === id);
+            if (sem().records[dateStr] && sem().records[dateStr].extra) {
+                const ext = sem().records[dateStr].extra.find(e => e.id === id);
                 if (ext) { ext.status = status; saveData(); renderAll(); }
             }
         }
@@ -1424,8 +1577,8 @@
             const confirmed = await askConfirmation("Remove Extra Class?", "Are you sure you want to remove this extra class from today's log?");
             if (confirmed) {
                 const dateStr = formatDate(currentDate);
-                if (appData.records[dateStr] && appData.records[dateStr].extra) {
-                    appData.records[dateStr].extra = appData.records[dateStr].extra.filter(e => e.id !== id);
+                if (sem().records[dateStr] && sem().records[dateStr].extra) {
+                    sem().records[dateStr].extra = sem().records[dateStr].extra.filter(e => e.id !== id);
                     saveData(); renderAll(); showToast("Extra class removed", "info");
                 }
             }
